@@ -17,15 +17,74 @@ sight tests, and takes referrals without paperwork.
 Made by YSB Ventures Ltd · [domi.ysbdesigns.uk](https://domi.ysbdesigns.uk) · demo at [app.domi.ysbdesigns.uk](https://app.domi.ysbdesigns.uk/?brand=domi)
 
 ![Node](https://img.shields.io/badge/Node-22-1E4D40?style=flat-square&labelColor=15241F&color=1E4D40)
-![Dependencies](https://img.shields.io/badge/npm%20dependencies-none-E07B4F?style=flat-square&labelColor=15241F)
+![Dependencies](https://img.shields.io/badge/runtime%20dependencies-1%20(pg)-E07B4F?style=flat-square&labelColor=15241F)
 ![Database](https://img.shields.io/badge/database-node%3Asqlite%20%2B%20Postgres-1E4D40?style=flat-square&labelColor=15241F&color=1E4D40)
-![Status](https://img.shields.io/badge/status-demo%20%2B%20live%20pilot%20environment-2F7A4F?style=flat-square&labelColor=15241F)
-![Hosting](https://img.shields.io/badge/UK%20hosting-London%2C%20live-2F7A4F?style=flat-square&labelColor=15241F)
+![Tests](https://img.shields.io/badge/tests-157%20(154%20pass%2C%203%20skipped)-2F7A4F?style=flat-square&labelColor=15241F)
+![Status](https://img.shields.io/badge/status-public%20demo%20live-2F7A4F?style=flat-square&labelColor=15241F)
+![Hosting](https://img.shields.io/badge/UK%20hosting-London%2C%20built%20(paused)-E07B4F?style=flat-square&labelColor=15241F)
 ![Licence](https://img.shields.io/badge/licence-all%20rights%20reserved-E07B4F?style=flat-square&labelColor=15241F)
 
 </div>
 
 <br/>
+
+## At a glance
+
+**Domi is a full-stack, multi-tenant scheduling platform for healthcare delivered in
+patients' homes.** It refills cancelled visits from the waiting list, plans each
+clinician's round by real road times, enforces NHS notice rules, and works offline
+on the clinician's phone. It was designed, built and shipped from scratch by
+**Yameen, founder of YSB Ventures Ltd**, from October to December 2026.
+
+| | |
+| :--- | :--- |
+| **Role** | Founder: product, architecture, engineering, hosting, security, website and sales |
+| **What it is** | A working product: a public demo with seven kinds of home-visit service, a marketing website, and a production environment in London (Fly.io + Supabase Postgres), built for a pilot practice and currently paused |
+| **Stack** | Node.js 22 (built-in `node:http`, `node:sqlite`, `node:crypto`), PostgreSQL, vanilla JavaScript PWA with a service worker, Server-Sent Events, Docker, Fly.io, Render, GitHub Actions and Pages, Twilio, Resend, OSRM / openrouteservice, postcodes.io |
+| **Size** | About 6,800 lines of server code in 25 modules, a 3,300-line front-end app, and 3,100 lines of tests |
+| **Quality** | 157 automated tests (154 pass, 3 skipped by design) that gate every deploy; 97 API endpoints, each with role checks |
+| **Delivery** | 56 commits on `main` through 44 reviewed, squash-merged pull requests; continuous deployment of the demo and website from `main` |
+| **How it was built** | Product decisions, architecture and every review were Yameen's. Much of the code was written with an AI pair programmer (Claude Code), and every change went through a pull request with tests before merging |
+
+> [!NOTE]
+> **Honest status.** Domi has no paying customers yet. Everything described as
+> built works in the public demo, which holds invented patients only.
+
+### Engineering highlights
+
+Each of these is real code in this repository, with tests.
+
+| Problem | How Domi solves it | Where |
+| :--- | :--- | :--- |
+| **Filling a cancelled slot automatically** | A ranking engine applies hard eligibility rules (role, NHS notice, availability, area) and then scores by clinical priority, distance, days waiting and preferred clinician. It paces offers by how much time is left: one person at a time when there are days, the top three at once when there's under an hour | [`server/refill.js`](server/refill.js) |
+| **Never telling a patient about a booking that didn't save** | A transactional outbox: texts and live events are queued inside the database transaction and released only after it commits, so two YES replies can never both win | `tx()` in [`server/service.js`](server/service.js) |
+| **Planning each clinician's day** | A travelling-salesman route optimiser: an exact search of every order for up to 7 visits in a half-day, then nearest-neighbour plus 2-opt beyond that. It keeps every patient's time restriction and arrival window, and only applies a plan that saves 10 minutes or more | [`server/planner.js`](server/planner.js) |
+| **Real drive times without paying for them** | A matrix request to OSRM or openrouteservice, cached, with a 3-second timeout, a one-minute circuit breaker and a straight-line fallback, so booking never waits on a third party | [`server/travel.js`](server/travel.js) |
+| **A private demo for every visitor** | Each visitor gets their own in-memory SQLite database and clock, isolated per request with Node's `AsyncLocalStorage`, and cleared after 3 hours idle | [`server/sandbox.js`](server/sandbox.js) |
+| **Many practices, one server** | Each live practice runs in memory and is written through to its own Postgres schema (`p_<code>`) before the server answers. Shutdown is graceful and backups are restore-tested | [`server/live.js`](server/live.js), [`server/pgstore.js`](server/pgstore.js) |
+| **Secure sign-in for clinical data** | scrypt password hashes, TOTP two-factor codes that can't be reused, lockout after 5 failures, idle and absolute session limits, CSRF protection (custom header plus Origin check), single-use hashed invitation links, and a full audit log | [`server/auth.js`](server/auth.js), [`server/invites.js`](server/invites.js) |
+| **Working with no signal** | An offline-first PWA: a service worker caches the app and today's round, and changes made offline sync in order when the signal returns | [`public/sw.js`](public/sw.js), [`public/app.js`](public/app.js) |
+| **Real-time screens without a framework** | Server-Sent Events push a change made on the office laptop to the clinician's phone within a second | [`server/bus.js`](server/bus.js) |
+| **NHS regulations as code** | PCSE pre-visit notification rules (48 working hours, 3 weeks for three or more patients at one address, at most 8 weeks ahead, bank holidays excluded) are enforced at booking time | [`server/pvn.js`](server/pvn.js), [`server/calendar.js`](server/calendar.js) |
+| **One codebase, seven healthcare sectors** | Configuration-driven "sector packs" (visit types, roles, recalls, features) and per-brand theming, so a hearing, podiatry or dental practice gets its own product from the same code | [`server/sectors.js`](server/sectors.js), [`server/brands.js`](server/brands.js) |
+| **Importing messy real-world data** | A CSV importer that recognises columns automatically, normalises UK dates, phone numbers and postcodes, detects duplicates and validates every row before saving anything (up to 5,000 rows) | [`server/importer.js`](server/importer.js) |
+| **Shipping safely** | The tests run inside the deploy build, so a failing test stops a bad release. GitHub Actions builds and publishes the website and checks both sites every 6 hours | [`render.yaml`](render.yaml), [`.github/workflows`](.github/workflows) |
+
+### Skills this project shows
+
+| Area | Evidence in this repository |
+| :--- | :--- |
+| Back-end engineering | A dependency-light Node.js HTTP API with 97 endpoints, role-based access control and validated state transitions |
+| Algorithms | Route optimisation (exact search, nearest neighbour, 2-opt), constraint-based ranking, time-aware offer pacing |
+| Databases | SQLite and PostgreSQL schema design, transactions, a multi-tenant schema per practice, write-through persistence, migrations, restore-tested backups |
+| Security and compliance | 2FA (TOTP), scrypt, CSRF protection, audit logging, UK GDPR subject access and erasure, PECR-aware messaging, webhook signature checks |
+| Front end | A framework-free, accessible, phone-first PWA with offline sync and live updates |
+| DevOps | Docker, Fly.io (London), Render, Supabase, GitHub Actions CI/CD, uptime monitoring, environment-driven configuration |
+| Integrations | Twilio SMS (inbound and outbound), Resend email, Facebook Lead Ads webhooks, OSRM / openrouteservice routing, postcodes.io |
+| Domain modelling | NHS PCSE rules, GOS claims, recall cycles, care-home rounds and clinical roles across seven healthcare sectors |
+| Product and delivery | A marketing website, a demo per sector, a pilot measurement framework, pricing, and sales outreach |
+
+---
 
 > [!NOTE]
 > **Reading this without a technical background?** Start at *The problem*, *What's
@@ -98,22 +157,22 @@ referrals arriving on paper. Domi does that part. Each service then gets its own
 visit types, rules and records. The website's *Who it's for* section says the
 same, with the same honesty about what isn't built.
 
-| Service | Status | What's specific to it |
-| :--- | :--- | :--- |
-| **Domiciliary eye care** | Built for it: the demo is an eye-care practice | PCSE's 48-hour notice for NHS sight tests; eye tests only to optometrists; glasses deliveries fill same-day gaps; prescriptions on the phone |
-| **Hearing care** | Ready to set up | Hearing tests, fittings, wax removal and aid reviews as visit types; audiogram records set up with the practice. *Not built:* Noah 4 |
-| **Foot care** (podiatry, chiropody, foot health) | Ready to set up | Nail-care rounds refilled and planned. *Coming next:* repeating visits every 6–8 weeks |
-| **Dental care at home** | Ready to set up | Homes and care homes, carers and capacity noted. *Not built:* dental charting |
-| **Physiotherapy and rehab** | Ready to set up | Short-notice discharges slot into cancellations. *Coming next:* a course of sessions booked at once |
-| **Home blood tests** | Ready to set up | Mornings-only patients stay in the morning when routes are planned. *Not built:* a lab drop-off stop |
-| **Nursing at home** | Ready to set up | Offline notes, the route on a street map, every record view logged. *Not built:* medicines and wound charts |
-| **Therapy assessments** (OT, speech and language) | Ready to set up | Referrals from families, GPs and social workers through one form |
+| Service | Status | Demo | What's specific to it |
+| :--- | :--- | :--- | :--- |
+| **Domiciliary eye care** | Built for it | [`?brand=domi`](https://app.domi.ysbdesigns.uk/?brand=domi) | PCSE's 48-hour notice for NHS sight tests; eye tests only to optometrists; glasses deliveries fill same-day gaps; prescriptions on the phone; sales at the visit |
+| **Hearing care** | Sector pack and demo | [`?brand=hearing`](https://app.domi.ysbdesigns.uk/?brand=hearing) | Hearing tests, fittings, wax removal and aid reviews as visit types. *Not built:* Noah 4 |
+| **Foot care** (podiatry, chiropody, foot health) | Sector pack and demo | [`?brand=podiatry`](https://app.domi.ysbdesigns.uk/?brand=podiatry) | Nail-care rounds refilled and planned, with recall cycles. *Coming next:* repeating visits every 6–8 weeks |
+| **Dental care at home** | Sector pack and demo | [`?brand=dental`](https://app.domi.ysbdesigns.uk/?brand=dental) | Check-ups, treatment, scale and polish, mouth care and dentures; 6-month recalls. *Not built:* dental charting |
+| **Physiotherapy and rehab** | Sector pack and demo | [`?brand=physio`](https://app.domi.ysbdesigns.uk/?brand=physio) | Short-notice discharges slot into cancellations. *Coming next:* a course of sessions booked at once |
+| **Nursing and home blood tests** | Sector pack and demo | [`?brand=nursing`](https://app.domi.ysbdesigns.uk/?brand=nursing) | Mornings-only patients stay in the morning when routes are planned. *Not built:* medicines and wound charts, a lab drop-off stop |
+| **Occupational therapy** | Sector pack and demo | [`?brand=ot`](https://app.domi.ysbdesigns.uk/?brand=ot) | OT and home safety assessments, equipment fitting and reviews; referrals from families, GPs and social workers |
 
-*Ready to set up* means everything common to home visits works today (refills,
+*Sector pack and demo* means everything common to home visits works today (refills,
 route planning, booking by drive time, the referral form, patient import, the
-offline phone app, two-factor sign-in, the audit log), and that service's visit
-types are configured with the practice (`server/domain.js`). Don't let anyone
-describe a *Ready to set up* service as built for it.
+offline phone app, two-factor sign-in, the audit log), and the sector's visit
+types, roles and recalls come from `server/sectors.js`, with its own invented demo
+practice in `server/seed-sectors.js`. Don't describe one as used by a real
+practice in that sector: none is yet.
 
 ---
 
@@ -124,10 +183,10 @@ describe a *Ready to set up* service as built for it.
 > [!IMPORTANT]
 > **Everything in green is built, tested and working in the demo. Domi is not yet
 > used by a practice, and has no customers.** The demo keeps its data in memory
-> and resets itself; it holds only invented patients. A live environment is
-> running in London (Fly.io plus Supabase Postgres, see *Two ways to run*), set up
-> for a first pilot practice. It holds no patients until that pilot is signed and
-> the paperwork in *Before real patients* is done. Features in sand are shown in
+> and resets itself; it holds only invented patients. A live environment was
+> built in London (Fly.io plus Supabase Postgres, see *Two ways to run*) for a
+> first pilot practice; that pilot didn't go ahead, and the environment is
+> stopped until the next one. Features in sand are shown in
 > the app with a *Soon* badge and say plainly that they aren't built.
 
 | | |
@@ -166,6 +225,12 @@ describe a *Ready to set up* service as built for it.
 | **Offline clinician app** | A service worker keeps the app on the phone. Today's round and records are saved on the device; notes and visit updates made without signal sync in order when it returns. Signing out wipes the copy |
 | **Sign-in** | Password (scrypt) then a six-digit authenticator code (TOTP). Codes can't be reused; wrong passwords and wrong codes both count, and 5 lock the account for 15 minutes. Sessions end after 2 hours idle or 12 hours, and survive a restart on a live practice. In the demo, the office can see every signed-in device and sign a lost phone out; on a live practice, use *Reset sign-in* |
 | **Live updates** | Server-Sent Events. A change on the laptop reaches the phone within a second |
+| **Diary status** | A traffic-light grid of each clinician's next ten working days: green from 85% booked (driving included), amber from 50%, red below. Tapping a day opens it |
+| **Patient time restrictions** | "Mornings only", "not before 2pm", "only at 11:00" and so on, on a visit or on every future visit. Route planning, moving and booking all keep to them, and the diary shows a visit booked outside one in red |
+| **How a round changes during the day** | Chosen in Settings: **manual** (the office reorders by hand, with new times shown first), **text and re-plan** (a cancelled slot is offered by text, then the round is re-planned inside everyone's arrival window if that saves 10 minutes or more), or **add to the end** (a new visit goes after the last one, so nobody else's time moves) |
+| **Sales at the visit** (opticians) | Frames, lenses, NHS vouchers and payment recorded on the phone, offline too, or why nothing was sold. The office is notified at once; clinicians never see sales figures |
+| **Reports** | Visits, cancellations and refills, sales, each clinician's figures, mileage and utilisation, and a day-by-day chart for any period up to a year. Each section exports to CSV, plus line-by-line sales and visits |
+| **Sector packs and brands** | Seven kinds of home-visit service from one codebase (`server/sectors.js`), each with its own visit types, roles, recalls and invented demo practice. A deployment can open in a brand by default (`DEFAULT_BRAND`) or withdraw one (`HIDDEN_BRANDS`) |
 | **What's coming** | Features not built yet sit where they'll live, with a *Soon* badge, and *What's coming* lists them all, split into next and later, with no dates. The list is `ROADMAP` in `public/app.js` |
 | **Under the hood** | Developers only: start the server with `UNDER_THE_HOOD=1` (it names the services Domi runs on, so practices and prospects never see it). Architecture, the cancellation journey, live API traffic, the event stream, offers, the audit log and a database browser. Switched off on a live practice |
 
@@ -189,13 +254,159 @@ YES replies can't both win.
 
 <img src="assets/diagrams/04-architecture.svg" alt="Architecture: the office screen, clinician app and patient booking page in the browser talk to one Node process (index.js, service.js, refill.js, travel.js, auth.js) with a private in-memory SQLite demo per visitor; travel.js asks postcodes.io and OSRM for drive times; service.js sends texts through Twilio when configured; Render runs the demo; GitHub Actions publishes the website to GitHub Pages" width="100%">
 
-### Why there are no dependencies
+### The architecture as live diagrams
 
-Domi uses only what ships with Node 22: `node:http` for the server,
-`node:sqlite` for the database and `node:crypto` for passwords and codes. The
-browser side is plain HTML, CSS and JavaScript with no build step. Nothing to
-install means nothing to keep patched, a tiny attack surface, and a demo that
-starts in a second.
+GitHub draws the diagrams below straight from text in this file (Mermaid), so they
+stay up to date with the code. The seven illustrated SVGs elsewhere in this file
+are built from `assets/diagrams/` (see *The diagrams*).
+
+#### System context
+
+```mermaid
+flowchart LR
+  subgraph people["Who uses it"]
+    O["Office staff<br/>laptop or tablet"]
+    C["Clinicians<br/>phone app, works offline"]
+    P["Patients and families<br/>booking, referral and cancel pages"]
+  end
+  subgraph domi["Domi: one Node 22 process"]
+    H["index.js<br/>HTTP router, 97 API endpoints"]
+    A["auth.js<br/>scrypt, TOTP, sessions"]
+    S["service.js<br/>bookings, texts, audit, invoices"]
+    R["refill.js<br/>ranking and offer pacing"]
+    PL["planner.js<br/>route optimisation"]
+    B["bus.js<br/>Server-Sent Events"]
+    DB[("node:sqlite<br/>in memory")]
+  end
+  PG[("Supabase Postgres<br/>London, schema per practice")]
+  RT["OSRM or openrouteservice<br/>road times"]
+  GEO["postcodes.io"]
+  SMS["Twilio SMS"]
+  EM["Resend email"]
+  FB["Facebook Lead Ads"]
+  O --> H
+  C --> H
+  P --> H
+  FB --> H
+  H --> A
+  H --> S
+  S --> R
+  S --> PL
+  S --> DB
+  S --> B
+  DB -. "write-through (live)" .-> PG
+  PL --> RT
+  S --> GEO
+  S --> SMS
+  S --> EM
+  B -. "live updates" .-> O
+  B -. "live updates" .-> C
+```
+
+#### One cancellation, as a sequence
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant X as Cancelling patient
+  participant API as index.js
+  participant Svc as service.js
+  participant Ref as refill.js
+  participant DB as Database transaction
+  participant W as Waiting-list patient
+  participant Ph as Clinician's phone
+  X->>API: Texts CANCEL (Twilio signature checked)
+  API->>Svc: cancel the visit
+  Svc->>Ref: who could take this slot?
+  Ref-->>Svc: ranked candidates, with reasons
+  Svc->>DB: record the offers
+  Note over Svc,DB: Texts are queued and only sent once the transaction commits
+  Svc->>W: offer text (one person, or the top three if time is short)
+  W->>API: YES
+  API->>Svc: accept the offer
+  Svc->>DB: book the slot and close the other offers, in one transaction
+  Svc->>W: confirmation text
+  Svc-->>Ph: Server-Sent Event: the new visit appears within a second
+```
+
+#### How the route planner decides
+
+```mermaid
+flowchart TD
+  A["One clinician, one day:<br/>visits that haven't started"] --> B{"7 visits or fewer<br/>in the half-day?"}
+  B -- yes --> C["Try every order<br/>(exact search)"]
+  B -- no --> D["Nearest-neighbour start,<br/>then 2-opt improvement"]
+  C --> E{"Keeps every time restriction<br/>and arrival window?"}
+  D --> E
+  E -- no --> X["Rejected"]
+  E -- yes --> F{"Saves 10 minutes or more,<br/>or fixes a broken restriction?"}
+  F -- no --> K["Keep the current round"]
+  F -- yes --> G["Show the office the saving"]
+  G --> H["Apply: text each patient whose time changed,<br/>tell the clinician"]
+```
+
+#### Demo and live, from one codebase
+
+```mermaid
+flowchart TB
+  Req["Incoming request"] --> M{"DEMO_MODE?"}
+  M -- "demo (default)" --> SB["sandbox.js:<br/>AsyncLocalStorage picks this visitor's<br/>own practice and clock"]
+  M -- "live (DATABASE_URL set)" --> LV["live.js:<br/>the practice signed in to"]
+  SB --> D1[("node:sqlite in memory<br/>deleted after 3 hours idle")]
+  LV --> D2[("node:sqlite in memory")]
+  D2 --> PG[("Postgres schema p_&lt;code&gt;<br/>saved before the server answers")]
+```
+
+#### The data model (simplified)
+
+```mermaid
+erDiagram
+  CLINICIANS ||--o{ USERS : "signs in as"
+  CLINICIANS ||--o{ APPOINTMENTS : runs
+  PATIENTS ||--o{ APPOINTMENTS : has
+  PATIENTS ||--o{ WAITLIST : "waits on"
+  PATIENTS ||--o{ RECALLS : "is due"
+  PATIENTS ||--o{ NOTES : has
+  PATIENTS ||--o{ REFERRALS : "created from"
+  PATIENTS ||--o{ LEADS : "matched to"
+  APPOINTMENTS ||--o{ OFFERS : "slot offered"
+  WAITLIST ||--o{ OFFERS : receives
+  APPOINTMENTS ||--o| INVOICES : raises
+  APPOINTMENTS ||--o| SALES : records
+  APPOINTMENTS ||--o{ CONFIRMATIONS : "CC1 to CC3"
+  APPOINTMENTS ||--o{ PCSE : "NHS notice"
+  APPOINTMENTS ||--o{ DIARY_LOG : "copy to Opticabase"
+  USERS ||--o{ INVITES : "invitation or reset"
+```
+
+Three more tables stand on their own: `messages` (every text), `emails` and
+`audit` (every change and every record opened). The schema is in
+[`server/db.js`](server/db.js).
+
+#### From commit to production
+
+```mermaid
+flowchart LR
+  Br["Feature branch"] --> PR["Pull request,<br/>squash-merged"]
+  PR --> Main[("main")]
+  Main --> Rd["Render build:<br/>npm test must pass"]
+  Rd --> Demo["app.domi.ysbdesigns.uk<br/>the demo"]
+  Main --> GA["GitHub Actions:<br/>scripts/build-site.js"]
+  GA --> Site["domi.ysbdesigns.uk<br/>the website"]
+  Main -. "tagged image, deployed by hand" .-> Fly["Fly.io London<br/>domi-live"]
+  Fly --> Supa[("Supabase Postgres<br/>London")]
+  Chk["site-check.yml<br/>every 6 hours"] -. "uptime check" .-> Demo
+  Chk -. "uptime check" .-> Site
+```
+
+### Why (almost) no dependencies
+
+Domi uses what ships with Node 22: `node:http` for the server, `node:sqlite` for
+the database and `node:crypto` for passwords and codes. The one npm package is
+`pg`, used only by the live service to talk to Postgres; the demo never loads it.
+The browser side is plain HTML, CSS and JavaScript with no build step. Almost
+nothing to install means almost nothing to keep patched, a tiny attack surface,
+and a demo that starts in a second.
 
 ### Why every visitor gets a private demo
 
@@ -210,7 +421,7 @@ cleared after 3 hours idle or when the server restarts.
 
 | | **Demo** (the default) | **Live** (`DEMO_MODE=0` and `DATABASE_URL` set) |
 | :--- | :--- | :--- |
-| Where | Render, at `app.domi.ysbdesigns.uk` | Fly.io London (`domi-live`, `fly.toml`), with Postgres on Supabase in London (eu-west-2) |
+| Where | Render, at `app.domi.ysbdesigns.uk` | Fly.io London (`domi-live`, `fly.toml`), with Postgres on Supabase in London (eu-west-2). Currently stopped, between pilots |
 | Data | A private sample practice per visitor, in memory, deleted after 3 hours idle | Real practices: each held in memory and written through to its own Postgres schema (`p_<code>`) before the server answers |
 | Sign-in | Demo shortcuts (shown password, code helper, QR pairing) | No shortcuts. Staff choose their own password and authenticator from an emailed invitation |
 | Machines | Any | Exactly one, because each practice is held in memory |
@@ -240,7 +451,7 @@ columns and backups are in [docs/LIVE-DATABASE.md](docs/LIVE-DATABASE.md).
 
 | Layer | What and why |
 | :--- | :--- |
-| **Node 22**, no npm packages | `node:http`, `node:sqlite`, `node:crypto`. Nothing to install or patch |
+| **Node 22**, one npm package | `node:http`, `node:sqlite`, `node:crypto`; `pg` only for the live database |
 | **`server/refill.js`** | The ranking and offer rules as pure functions, unit-tested on their own |
 | **Vanilla front end** | `public/app.js`, `app.css`, no framework, no build. Self-hosted fonts, so pages make no third-party requests |
 | **Service worker** | `public/sw.js` keeps the clinician app working without signal |
@@ -263,9 +474,12 @@ docs/LIVE-DATABASE.md  the live service: Postgres layout, security, adding a pra
 design/                the Figma build script for the colours and logo
 assets/diagrams/       the diagrams in this file, as source and as SVG
 scripts/               builds the website and the diagrams; live-admin.js (practices and admins); restore-test.sh
+.github/workflows/     pages.yml (publishes the website), site-check.yml (checks both sites every 6 hours)
+Dockerfile, fly.toml   the live service's image and its Fly.io London settings
+render.yaml            the demo's Render Blueprint (the build runs the tests)
 ```
 
-Needs **Node 22.5 or newer**. There's nothing to install:
+Needs **Node 22.5 or newer**. The demo needs nothing installed (`npm install` only adds `pg`, for the live database):
 
 ```bash
 npm start           # http://localhost:3000
@@ -531,9 +745,12 @@ British English throughout: *colour*, *programme*, *licence* (the noun).
 
 ## The diagrams
 
-Seven SVGs, and the connectors animate. GitHub renders mermaid but can't animate
-it, so these are built rather than inlined. The sources stay in the repo as text,
-so a diagram is still something you can edit and diff:
+There are two kinds. The six technical diagrams in *The architecture as live
+diagrams* are Mermaid written straight into this file, so GitHub draws them and
+they're edited like any text. The seven illustrated SVGs have animated connectors.
+GitHub renders mermaid but can't animate it, so these are built rather than
+inlined. Their sources stay in the repo as text, so each is still something you
+can edit and diff:
 
 ```bash
 assets/diagrams/*.mmd             # the source, one file per diagram
